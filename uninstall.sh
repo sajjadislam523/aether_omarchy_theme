@@ -34,6 +34,7 @@ if [[ $current_theme == aether ]]; then
 fi
 rm -f "$HOME/.config/omarchy/hooks/theme-set.d/aether"
 unlink_ours "$HOME/.config/omarchy/themes/aether"
+unlink_ours "$HOME/.local/bin/aether"
 # In case the hook could not run: drop our GTK links directly.
 unlink_ours "$HOME/.config/gtk-4.0/gtk.css"
 unlink_ours "$HOME/.config/gtk-3.0/gtk.css"

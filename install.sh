@@ -143,6 +143,10 @@ if [[ ! -f $AETHER_DIR/theme/backgrounds/1-obsidian-horizon.png || ! -f $AETHER_
   fi
 fi
 link "$AETHER_DIR/theme" "$THEMES_DIR/aether" || true
+# The `aether` command (update, doctor, aliases sync, …), also used by the
+# theme's keybindings. ~/.local/bin is on Omarchy's PATH.
+chmod +x "$AETHER_DIR/bin/aether"
+link "$AETHER_DIR/bin/aether" "$HOME/.local/bin/aether" || true
 
 install -Dm755 /dev/null "$HOOK_DEST.tmp"
 sed "s|__AETHER_DIR__|$AETHER_DIR|" "$AETHER_DIR/config/hooks/aether-theme-set" >"$HOOK_DEST.tmp"
@@ -198,13 +202,12 @@ if [[ -f $looknfeel ]] && ! grep -q "$MARK" "$looknfeel"; then
 fi
 
 hyprland_lua="$HOME/.config/hypr/hyprland.lua"
-if [[ -f $hyprland_lua ]] && ! grep -q "$MARK" "$hyprland_lua"; then
-  # Translucency moves from Hyprland (which fades the text too) to Ghostty's
-  # own background-opacity, which keeps the text crisp.
-  if grep -qE '^o\.window\("com\.mitchellh\.ghostty".*opacity' "$hyprland_lua"; then
-    sed -i -E "s|^(o\.window\(\"com\.mitchellh\.ghostty\".*opacity.*)$|-- $MARK-ORIG: \1\no.window(\"com.mitchellh.ghostty\", { tag = \"-default-opacity\", opacity = \"1.0 0.97\" }) -- $MARK|" "$hyprland_lua"
-    changed "~/.config/hypr/hyprland.lua: Ghostty window opacity -> 1.0 / 0.97"
-  fi
+# Ghostty's window opacity now lives in theme/hyprland.lua (Omarchy 4.5 tags
+# terminals itself). Installs before that edited ~/.config/hypr/hyprland.lua
+# with Omarchy 4.0's default-opacity tag: put the original line back.
+if [[ -f $hyprland_lua ]] && grep -qE "^o\.window\(\"com\.mitchellh\.ghostty\".*-- $MARK\$" "$hyprland_lua"; then
+  sed -i -E "/^o\.window\(\"com\.mitchellh\.ghostty\".*-- $MARK\$/d; s/^-- $MARK-ORIG: (o\.window\(\"com\.mitchellh\.ghostty\".*)\$/\1/" "$hyprland_lua"
+  changed "~/.config/hypr/hyprland.lua: old AETHER Ghostty opacity edit removed (now in the theme)"
 fi
 
 # ------------------------------------------------------------------ 8. ghostty

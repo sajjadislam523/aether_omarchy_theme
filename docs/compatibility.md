@@ -2,9 +2,10 @@
 
 ## Supported
 
-- **Omarchy 4.x** on Arch Linux: Hyprland with Lua config (≥ 0.55),
+- **Omarchy 4.5** on Arch Linux (the cloned shell files are synced with
+  4.5.0; `aether doctor` reports drift after an Omarchy update): Hyprland with Lua config (≥ 0.55),
   omarchy-shell (Quickshell, Qt 6.8+ for `QtQuick.Shapes` `PathRectangle`).
-- Wayland only. Tested on Omarchy 4.0.4, Hyprland 0.56.2, Qt 6.11, a
+- Wayland only. Originally tested on Omarchy 4.0.4, Hyprland 0.56.2, Qt 6.11, a
   1366×768 laptop panel at scale 1.
 - Bash (ble.sh). The Starship prompt works in any shell via `STARSHIP_CONFIG`;
   the installer only edits `~/.bashrc`.

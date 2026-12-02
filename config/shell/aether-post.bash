@@ -1,5 +1,14 @@
 # AETHER shell setup, part 2 — sourced at the very END of ~/.bashrc.
 
+# Aliases: AETHER's (only where the name is free), then your synced ones.
+if [[ $- == *i* ]]; then
+  AETHER_DIR="${AETHER_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+  for _aether_rc in "$AETHER_DIR/config/shell/aliases.bash" "$AETHER_DIR/config/shell/user-aliases.bash"; do
+    [[ -f $_aether_rc ]] && source "$_aether_rc"
+  done
+  unset _aether_rc
+fi
+
 if [[ ${BLE_VERSION-} ]]; then
   # Autosuggestions: dimmed history completion; → or End accepts it.
   bleopt complete_auto_complete=1

@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+- **Omarchy 4.5 support.** AETHER's copies of Omarchy's shell files were
+  still from 4.0 and fell behind after the update:
+  - Lock screen: Omarchy's 4.5 lock service (fingerprint retries, sleep
+    handling, video wallpapers) with `LockView` updated to match. Held keys
+    no longer flood the password field after waking, typing works again
+    after a VT switch, a broken fingerprint reader is shown as such, and
+    the texts follow the system language.
+  - Media: Omarchy's 4.5 media service, so media keys reach it through 4.5's
+    shell shortcuts. The media panel is now a real bar panel: it opens with
+    `Super + Ctrl + 1` (first panel on the right) and
+    `omarchy-shell shell toggle aether.media`.
+  - Bar: rebuilt on 4.5's bar (glassy mode, dock, minimize, per-monitor
+    workspaces, notch handling) with AETHER's floating rounded strip on top.
+  - Workspaces: per-monitor workspaces like 4.5; the active workspace shows
+    its layout glyph when it isn't plain tiling, and clicking it cycles the
+    layout like `Super + L`.
+- Ghostty's window opacity moved from your `~/.config/hypr/hyprland.lua` into
+  the theme, using 4.5's terminal handling. Reinstalling puts your original
+  line back. The Window Transparency setting and `Super + Backspace` work on
+  terminals again.
+- AETHER shortcuts (`Super + Ctrl + Alt` + M/P/[/]/L/S/H): media panel,
+  play/pause, previous/next, lock-screen preview, restart shell, health check.
+- New `aether` command: `update`, `doctor`, `restart`, `lock-preview`, `log`,
+  and `aliases` to sync your own aliases to the repo on GitHub with a privacy
+  check. It also has `aether-*` aliases.
+- Everyday aliases for new terminals (`ll`, `gs`, `gl`, `cat` → `bat`,
+  `mkcd`, …), only where the name is free.
+
 - Clocks are correct the instant the laptop wakes. QML timers run on the
   monotonic clock, which stops during suspend, so the bar and lock-screen
   clocks showed the pre-sleep time for up to a minute. The bar now refreshes

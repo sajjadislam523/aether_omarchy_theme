@@ -16,12 +16,13 @@ Remote: https://github.com/sajjadislam523/aether_omarchy_theme (public).
 | Path | What | Applied by |
 |---|---|---|
 | `theme/` | Omarchy theme: `colors.toml`, `shell.toml`, `hyprland.lua`, `ghostty.conf`, `icons.theme` | **copied** on apply: `omarchy theme set aether` |
-| `config/bar/aether.bar/` | floating bar (clone of Omarchy's `Bar.qml` + margins/rounded surface) | symlink → `omarchy restart shell` |
-| `config/workspaces/aether.workspaces/` | workspace pill/dots | same |
-| `config/media/aether.media/` | MPRIS media widget + panel (`BarWidget.qml`); `Service.qml` is Omarchy's, unchanged | same |
-| `config/lockscreen/aether.lock/` | lock screen view (`LockView.qml`); `Service.qml` is Omarchy's, **unchanged** | same |
+| `config/bar/aether.bar/` | floating bar (Omarchy 4.5 bar + inset/rounded `barStrip`); every other file in it is Omarchy's, unchanged | symlink → `omarchy restart shell` |
+| `config/workspaces/aether.workspaces/` | workspace pill/dots on 4.5's per-monitor workspace logic | same |
+| `config/media/aether.media/` | MPRIS media widget + panel (`BarWidget.qml`); `Service.qml` + `MediaModel.js` are Omarchy's, unchanged | same |
+| `config/lockscreen/aether.lock/` | lock screen view (`LockView.qml`); `Service.qml` + `FingerprintModel.js` are Omarchy's, **unchanged** | same |
 | `config/gtk/`, `config/hooks/aether-theme-set` | GTK CSS + cursor, linked only while the theme is `aether` | theme-set hook |
-| `config/shell/` | `aether-pre.bash` (STARSHIP_CONFIG + ble.sh), `aether-post.bash` (ble faces, attach), `starship.toml` | new terminal |
+| `config/shell/` | `aether-pre.bash` (STARSHIP_CONFIG + ble.sh), `aether-post.bash` (aliases, ble faces, attach), `aliases.bash` (AETHER's, only free names), `user-aliases.bash` (the user's, synced by `aether aliases`), `starship.toml` | new terminal |
+| `bin/aether` | CLI: `update`, `doctor`, `restart`, `lock-preview`, `log`, `aliases import/status/edit/push/sync`; linked to `~/.local/bin/aether` | install.sh |
 | `scripts/generate-wallpapers.py` | procedural wallpapers → `theme/backgrounds/`, `theme/lockscreen.png`, `theme/preview.png` (gitignored) | `omarchy theme set aether` |
 | `install.sh` / `uninstall.sh` / `backup.sh` / `restore.sh` | lifecycle; `backup/` is gitignored and holds the user's real configs | — |
 
@@ -45,9 +46,9 @@ Remote: https://github.com/sajjadislam523/aether_omarchy_theme (public).
 
 - Load the `omarchy` skill before touching Hyprland/shell/theme config.
 - **Never edit `/usr/share/omarchy/`** (package-owned). Reading it is how you learn APIs.
-- `config/lockscreen/aether.lock/Service.qml` must stay identical to
-  `/usr/share/omarchy/shell/plugins/lock/Service.qml` (PAM/fingerprint/session
-  lock). Only `LockView.qml` is ours, and it must keep every property, signal
+- `config/lockscreen/aether.lock/Service.qml` and `FingerprintModel.js` must stay identical to
+  `/usr/share/omarchy/shell/plugins/lock/` (PAM/fingerprint/session
+  lock). `aether doctor` checks this, and the media service, against the installed Omarchy. Only `LockView.qml` is ours, and it must keep every property, signal
   and the `passwordInput` TextInput behaviour the service relies on.
 - Edits to personal files are marked so uninstall can reverse them:
   `-- AETHER` / `-- AETHER-ORIG: <original line>` in Lua, `# >>> AETHER … >>>`
@@ -123,9 +124,23 @@ login name, which the user approved. Delete raw captures from the scratchpad aft
 
 ## Keeping up with Omarchy updates
 
-The cloned files (`aether.bar/Bar.qml` and widgets, both `Service.qml` files)
-can drift from upstream after `omarchy update`. To re-sync, diff against
-`/usr/share/omarchy/shell/plugins/{bar,lock,services/media}/`, take upstream
-changes, and re-apply AETHER's edits. In `Bar.qml` those are the `float*`
-properties, the `margins {}` block and the `barSurface` rectangle in
-`BarPanel`. Then restart the shell and re-check.
+Last synced with **Omarchy 4.5.0** (`SYNCED_OMARCHY` in `bin/aether`; bump it
+after a re-sync). The cloned files (`aether.bar/` and its widgets, the lock and
+media `Service.qml`/`*.js`, the workspaces logic) drift after `omarchy update`;
+`aether doctor` flags the service files. To re-sync, copy
+`/usr/share/omarchy/shell/plugins/{bar,lock,services/media}/` over the clones
+(keep AETHER's `manifest.json` files), then re-apply AETHER's edits:
+
+- `Bar.qml`: the `float*` properties after `barSize`; `+ root.floatEdgeGap` in
+  `screenBarSizes` and `exclusiveZone`; the inset `x/y/width/height` of
+  `barStrip` and its `barSurface` rectangle (radius, border, sheen); the
+  `resumeWatch` gdbus Process before `component BarPanel`. Search for `AETHER`.
+- `LockView.qml`: carry over new properties/signals the service sets on
+  `LockView {}` (a missing one breaks the lock screen) and behaviour fixes
+  from upstream's `plugins/lock/LockView.qml`.
+- `aether.workspaces/Workspaces.qml`: the logic half mirrors upstream's
+  `bar/widgets/Workspaces.qml`; the view half is AETHER's.
+- `aether.media/BarWidget.qml` is AETHER's own; keep its `open/close/opened`
+  panel contract in step with what `Bar.qml`'s `findPanelWidget` requires.
+
+Then restart the shell and re-check (`aether doctor`, lock preview, media panel).

@@ -65,7 +65,7 @@ controls, ~180ms for panels, and slow (7–9s) only for the lock-screen glow.
 
 ## Requirements
 
-- Omarchy 4.x (Hyprland ≥ 0.55 with Lua config, omarchy-shell / Quickshell)
+- Omarchy 4.5 (Hyprland ≥ 0.55 with Lua config, omarchy-shell / Quickshell)
 - `jq`, `curl`, `tar`, `starship`, `ghostty` (all present on a stock Omarchy)
 - `python-numpy` and `imagemagick` to render the wallpapers
 - JetBrainsMono Nerd Font (Omarchy default) for terminal and bar glyphs
@@ -123,6 +123,64 @@ your previous theme, wallpaper and GNOME interface settings.
   `omarchy theme set aether` (the theme is copied on apply, not live-linked).
 - **Shell plugin edits** (`config/*/aether.*`) apply after `omarchy restart shell`.
 
+## Shortcuts
+
+Active while AETHER is the theme, and listed with everything else under
+`Super + K`. All are `Super + Ctrl + Alt` plus a key, which Omarchy 4.5 leaves free.
+
+| Keys | Action |
+|---|---|
+| `Super + Ctrl + Alt + M` | Media panel |
+| `Super + Ctrl + Alt + P` | Play / pause |
+| `Super + Ctrl + Alt + [` / `]` | Previous / next track |
+| `Super + Ctrl + Alt + L` | Preview the lock screen (nothing is locked; click to dismiss) |
+| `Super + Ctrl + Alt + S` | Restart the shell (bar, lock, media) |
+| `Super + Ctrl + Alt + H` | Health check (`aether doctor`) in a floating terminal |
+
+The media panel is also a numbered bar panel, so with the media widget first in
+the bar's right section `Super + Ctrl + 1` opens it as well. Change a key with
+`o.rebind(…)` in `~/.config/hypr/bindings.lua`.
+
+## The `aether` command
+
+`install.sh` links `aether` into `~/.local/bin`:
+
+| Command | Alias | What it does |
+|---|---|---|
+| `aether update` | `aether-update` | `git pull`, re-apply the theme, restart the shell, check Hyprland, then offer to sync your aliases |
+| `aether doctor` | `aether-doctor` | Checks the theme, plugins, links, Hyprland errors, Ghostty's `terminal` tag, drift from Omarchy's own files, and the shell log |
+| `aether restart` | `aether-restart` | `omarchy restart shell` |
+| `aether lock-preview` | `aether-lock-preview` | Shows the lock screen without locking |
+| `aether log [-f]` | `aether-log` | omarchy-shell log without DEBUG noise |
+| `aether aliases …` | `aether-aliases` | See below |
+
+## Aliases
+
+New terminals get a small set of aliases. They are only added where the name
+is free, so Omarchy's `ls`, `lt`, `g`, `gcm`, … and your own aliases are not
+replaced:
+
+| | |
+|---|---|
+| Listings | `ll`, `la`, `l` (eza with icons), `cat` → `bat` |
+| Git | `gs`, `ga`, `gd`, `gds`, `gl`, `gp`, `gpl`, `gco`, `gb` |
+| Everyday | `grep`/`ip` in color, `df`/`du`/`free` human-readable, `ports`, `cls`, `reload`, `update` (`omarchy update`), `mkcd <dir>` |
+
+**Your own aliases travel with the theme.** They are kept in
+`config/shell/user-aliases.bash` in this repo and loaded in every terminal:
+
+```bash
+aether aliases import   # copy the alias lines from ~/.bashrc and ~/.bash_aliases
+aether aliases status   # what changed since the last sync
+aether aliases push     # check for personal data, commit and push (asks first)
+aether aliases sync     # import + push
+```
+
+`aether update` runs the import too, and asks whether to push when something
+changed. The repo is public, so an alias containing a home path, your user
+name, an email or IP address, or anything that looks like a token or password
+is left out of the import, and `push` refuses until such a line is removed.
+
 ## Media (MPRIS)
 
 A central control panel for everything that plays media: Spotify, browser
@@ -150,7 +208,8 @@ services. The cloned media service is still loaded, so media keys, the OSD and
 
 ## Lock screen
 
-`aether.lock` replaces only `LockView.qml`. `Service.qml` — PAM password and
+`aether.lock` replaces only `LockView.qml`. `Service.qml` (with its
+`FingerprintModel.js`) — PAM password and
 fingerprint flows, session lock, idle wake — is byte-for-byte Omarchy's, so
 security behaviour is unchanged. Put a square image at `~/.face` to replace
 the initial in the avatar. The dedicated wallpaper is `theme/lockscreen.png`;
@@ -166,10 +225,19 @@ picker preview. Procedural, no downloaded artwork. Add more desktop images to
 ## Updating
 
 ```bash
+aether update
+```
+
+which is the same as:
+
+```bash
 cd ~/aether && git pull
 omarchy theme set aether      # theme/ is copied when applied
 omarchy restart shell         # shell plugins are read at shell start
 ```
+
+After an `omarchy update`, run `aether doctor`: it says when Omarchy's own
+lock or media service changed and AETHER needs a re-sync.
 
 ## Troubleshooting
 

@@ -88,7 +88,12 @@ BarWidget {
   readonly property color accent: Color.accent
   readonly property bool hovered: hover.hovered || controlsHover.hovered
 
+  // Panel contract (Omarchy 4.5): the bar counts a widget as a panel, and
+  // routes shell.toggle/summon, Super + Ctrl + <n> and panel-to-panel
+  // keyboard switching to it, only when it has open(), close() and opened.
   property bool popupOpen: false
+  readonly property bool opened: popupOpen
+  function open() { popupOpen = true }
   function close() { popupOpen = false }
 
   implicitWidth: root.vertical ? barSize : row.implicitWidth + Style.space(12)
@@ -397,7 +402,7 @@ BarWidget {
                           anchors.bottom: parent.bottom
                           color: root.accent
                           SequentialAnimation on height {
-                            running: card.isPlaying && root.popupOpen
+                            running: card.isPlaying && root.popupOpen && !Style.reduceMotion
                             loops: Animation.Infinite
                             NumberAnimation { to: 10 - index * 2; duration: 380 + index * 90; easing.type: Easing.InOutSine }
                             NumberAnimation { to: 3; duration: 380 + index * 90; easing.type: Easing.InOutSine }

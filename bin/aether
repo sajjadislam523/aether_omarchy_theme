@@ -1,0 +1,345 @@
+#!/bin/bash
+# aether — manage the AETHER theme for Omarchy.
+#
+#   aether update            pull the repo, re-apply theme + shell, then offer to sync aliases
+#   aether restart           restart omarchy-shell (bar, lock, media plugins)
+#   aether lock-preview      show the lock screen without locking (click to dismiss)
+#   aether log [-f]          omarchy-shell log without DEBUG lines (-f follows)
+#   aether doctor [--wait]   check that every AETHER part is installed and healthy
+#   aether aliases <cmd>     your shell aliases, kept in the repo and synced to GitHub:
+#       status               what would change if you synced now
+#       import               copy aliases from ~/.bashrc and ~/.bash_aliases into the repo
+#       edit                 open the synced aliases file in $EDITOR
+#       push                 privacy-check, commit and push the aliases file (asks first)
+#       sync                 import + push
+#
+# Installed as ~/.local/bin/aether (a link into the repo) by install.sh.
+set -uo pipefail
+
+AETHER_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+USER_ALIASES="$AETHER_DIR/config/shell/user-aliases.bash"
+USER_ALIASES_REL="config/shell/user-aliases.bash"
+# Omarchy release the cloned shell files were last synced with.
+SYNCED_OMARCHY="4.5.0"
+
+BEGIN_MARK="# >>> synced aliases (managed by: aether aliases import) >>>"
+END_MARK="# <<< synced aliases <<<"
+
+c_cyan=$'\033[38;2;85;214;255m' c_dim=$'\033[38;2;86;101;116m' c_ok=$'\033[38;2;88;230;165m'
+c_warn=$'\033[38;2;255;209;102m' c_err=$'\033[38;2;255;102;125m' c_off=$'\033[0m'
+[[ -t 1 ]] || { c_cyan="" c_dim="" c_ok="" c_warn="" c_err="" c_off=""; }
+
+say() { printf '%s::%s %s\n' "$c_cyan" "$c_off" "$*"; }
+ok() { printf '   %s✓%s %s\n' "$c_ok" "$c_off" "$*"; }
+warn() { printf '   %s!%s %s\n' "$c_warn" "$c_off" "$*"; WARNINGS=$((WARNINGS + 1)); }
+bad() { printf '   %s✗%s %s\n' "$c_err" "$c_off" "$*"; PROBLEMS=$((PROBLEMS + 1)); }
+info() { printf '   %s%s%s\n' "$c_dim" "$*" "$c_off"; }
+WARNINGS=0 PROBLEMS=0
+
+confirm() {
+  local answer
+  [[ -t 0 ]] || return 1
+  read -r -p "   $1 [y/N] " answer
+  [[ $answer == [yY]* ]]
+}
+
+usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; }
+
+# ------------------------------------------------------------------ shell
+cmd_restart() {
+  say "Restarting omarchy-shell"
+  omarchy restart shell
+}
+
+cmd_lock_preview() {
+  omarchy-shell lock preview && info "Click the lock screen to dismiss it (nothing is locked)."
+}
+
+cmd_log() {
+  if [[ ${1:-} == -f ]]; then
+    journalctl --user -t omarchy-shell -f | grep --line-buffered -v DEBUG
+  else
+    journalctl --user -t omarchy-shell --since "-10min" --no-pager | grep -v DEBUG | tail -n 60
+  fi
+}
+
+# ----------------------------------------------------------------- update
+cmd_update() {
+  say "Updating AETHER in $AETHER_DIR"
+  git -C "$AETHER_DIR" pull --ff-only || { bad "git pull failed: resolve it in $AETHER_DIR, then run aether update again"; return 1; }
+
+  say "Applying theme"
+  omarchy theme set aether >/dev/null && ok "theme re-applied (theme/ is copied on apply)"
+  say "Restarting shell"
+  omarchy restart shell >/dev/null 2>&1 && ok "omarchy-shell restarted"
+  hyprctl reload >/dev/null 2>&1
+  local errors
+  errors="$(hyprctl configerrors 2>/dev/null | grep -v '^\s*$' || true)"
+  if [[ -n $errors ]]; then bad "Hyprland config errors:"; printf '%s\n' "$errors" | sed 's/^/     /'; else ok "Hyprland config clean"; fi
+
+  say "Aliases"
+  aliases_import quiet
+  if ! git -C "$AETHER_DIR" diff --quiet -- "$USER_ALIASES_REL" 2>/dev/null; then
+    info "Your local aliases differ from the ones in the repo."
+    if confirm "Sync them to GitHub now?"; then aliases_push; else info "Later: aether aliases push"; fi
+  else
+    ok "aliases already in sync"
+  fi
+}
+
+# ---------------------------------------------------------------- aliases
+# Patterns that suggest an alias is personal or secret. The repo is public.
+privacy_hits() {
+  local who
+  who="$(id -un 2>/dev/null || echo "__nobody__")"
+  grep -n -I -i -E "/home/|$who|token|secret|passw|api[_-]?key|bearer|BEGIN [A-Z ]*PRIVATE|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}|([0-9]{1,3}\.){3}[0-9]{1,3}" "$@" 2>/dev/null
+}
+
+# Alias definitions from the user's own shell files (single-line `alias x=...`),
+# skipping AETHER's own blocks. Prints "name<TAB>full line".
+local_aliases() {
+  local file
+  for file in "$HOME/.bashrc" "$HOME/.bash_aliases"; do
+    [[ -f $file ]] || continue
+    sed '/^# >>> AETHER/,/^# <<< AETHER/d' "$file" |
+      grep -E '^[[:space:]]*alias[[:space:]]+[A-Za-z0-9_.:+-]+=' |
+      sed -E 's/^[[:space:]]*//' |
+      while IFS= read -r line; do
+        local name="${line#alias }"; name="${name%%=*}"; name="${name// /}"
+        printf '%s\t%s\n' "$name" "$line"
+      done
+  done
+}
+
+ensure_user_aliases_file() {
+  [[ -f $USER_ALIASES ]] && return
+  cat >"$USER_ALIASES" <<EOF
+# Your personal aliases, synced to the AETHER repo (public on GitHub).
+# Loaded by AETHER in every new terminal, after AETHER's own aliases.
+#
+# The block below is rewritten by \`aether aliases import\` from ~/.bashrc and
+# ~/.bash_aliases. Put anything you want to keep by hand outside the block.
+
+$BEGIN_MARK
+$END_MARK
+EOF
+}
+
+# Rewrites the managed block from local aliases. Local wins for a name it
+# defines; names only in the repo are kept (they may come from another machine).
+aliases_import() {
+  local quiet="${1:-}"
+  ensure_user_aliases_file
+  declare -A merged=()
+  local name line added=0 changed=0 skipped=0
+
+  # Existing block.
+  while IFS= read -r line; do
+    [[ $line =~ ^alias[[:space:]]+([^=]+)= ]] || continue
+    merged["${BASH_REMATCH[1]}"]="$line"
+  done < <(BEGIN="$BEGIN_MARK" END="$END_MARK" awk '
+    $0 == ENVIRON["BEGIN"] { inside = 1; next }
+    $0 == ENVIRON["END"] { inside = 0 }
+    inside' "$USER_ALIASES")
+
+  local tmpcheck
+  tmpcheck="$(mktemp)"
+  while IFS=$'\t' read -r name line; do
+    [[ -n $name ]] || continue
+    printf '%s\n' "$line" >"$tmpcheck"
+    if privacy_hits "$tmpcheck" >/dev/null; then
+      [[ $quiet ]] || warn "skipped '$name': it looks personal (path, user name, address or secret)"
+      skipped=$((skipped + 1))
+      continue
+    fi
+    if [[ -z ${merged[$name]+x} ]]; then
+      added=$((added + 1))
+    elif [[ ${merged[$name]} != "$line" ]]; then
+      changed=$((changed + 1))
+    else
+      continue
+    fi
+    merged["$name"]="$line"
+  done < <(local_aliases)
+  rm -f "$tmpcheck"
+
+  # Write the block back, sorted by name, keeping everything outside it.
+  local block tmp
+  block="$(for name in "${!merged[@]}"; do printf '%s\n' "${merged[$name]}"; done | sort)"
+  tmp="$(mktemp)"
+  # ENVIRON, not awk -v: -v would interpret backslashes inside the aliases.
+  BEGIN="$BEGIN_MARK" END="$END_MARK" BLOCK="$block" awk '
+    $0 == ENVIRON["BEGIN"] { print; if (ENVIRON["BLOCK"] != "") print ENVIRON["BLOCK"]; skip = 1; next }
+    $0 == ENVIRON["END"] { skip = 0 }
+    !skip { print }
+  ' "$USER_ALIASES" >"$tmp" && cat "$tmp" >"$USER_ALIASES"
+  rm -f "$tmp"
+
+  if [[ -z $quiet ]]; then
+    say "Imported aliases into $USER_ALIASES_REL"
+    info "$added new, $changed changed, $skipped skipped, ${#merged[@]} total"
+  fi
+}
+
+# Refreshes the working copy from your system, then shows what is not on GitHub yet.
+aliases_status() {
+  aliases_import quiet
+  if ! git -C "$AETHER_DIR" ls-files --error-unmatch "$USER_ALIASES_REL" >/dev/null 2>&1; then
+    info "Not in the repo yet; 'aether aliases push' would add:"
+    sed 's/^/     /' "$USER_ALIASES"
+  elif git -C "$AETHER_DIR" diff --quiet -- "$USER_ALIASES_REL"; then
+    ok "aliases in the repo match your system"
+  else
+    git -C "$AETHER_DIR" --no-pager diff -- "$USER_ALIASES_REL"
+  fi
+}
+
+aliases_push() {
+  ensure_user_aliases_file
+  local git=(git -C "$AETHER_DIR")
+  local branch
+  branch="$("${git[@]}" symbolic-ref --short HEAD 2>/dev/null)"
+  [[ -n $branch ]] || { bad "the repo is not on a branch"; return 1; }
+
+  "${git[@]}" add -- "$USER_ALIASES_REL"
+  if "${git[@]}" diff --cached --quiet -- "$USER_ALIASES_REL"; then
+    ok "nothing to sync: the aliases file is already committed"
+  else
+    say "Privacy check (the repo is public)"
+    local hits
+    hits="$(privacy_hits "$USER_ALIASES")"
+    if [[ -n $hits ]]; then
+      bad "these lines look personal; edit them out first (aether aliases edit):"
+      printf '%s\n' "$hits" | sed 's/^/     /'
+      "${git[@]}" reset -q -- "$USER_ALIASES_REL"
+      return 1
+    fi
+    ok "no paths, user names, addresses or secrets found"
+    "${git[@]}" --no-pager diff --cached --stat -- "$USER_ALIASES_REL"
+    "${git[@]}" --no-pager diff --cached -- "$USER_ALIASES_REL" | sed 's/^/     /'
+    if ! confirm "Commit these aliases?"; then "${git[@]}" reset -q -- "$USER_ALIASES_REL"; info "Nothing committed."; return 1; fi
+    "${git[@]}" commit -q -m "Sync shell aliases" -- "$USER_ALIASES_REL" && ok "committed"
+  fi
+
+  local upstream="origin/$branch"
+  "${git[@]}" fetch -q origin "$branch" 2>/dev/null
+  local ahead
+  ahead="$("${git[@]}" rev-list --count "$upstream..HEAD" 2>/dev/null || echo 1)"
+  (( ahead > 0 )) || { ok "GitHub is up to date"; return 0; }
+  say "Commits that will be pushed to GitHub ($upstream):"
+  "${git[@]}" --no-pager log --oneline "$upstream..HEAD" 2>/dev/null | sed 's/^/     /'
+  confirm "Push them now?" || { info "Not pushed. Later: aether aliases push"; return 0; }
+  if ! "${git[@]}" push -q origin "$branch"; then
+    info "GitHub has newer commits; rebasing on them and retrying"
+    "${git[@]}" pull -q --rebase origin "$branch" && "${git[@]}" push -q origin "$branch" || { bad "push failed: resolve it in $AETHER_DIR"; return 1; }
+  fi
+  ok "pushed to GitHub"
+}
+
+cmd_aliases() {
+  case "${1:-status}" in
+    status) aliases_status ;;
+    import) aliases_import ;;
+    edit) ensure_user_aliases_file; ${EDITOR:-nvim} "$USER_ALIASES" ;;
+    push) aliases_push ;;
+    sync) aliases_import && aliases_push ;;
+    *) echo "Usage: aether aliases [status|import|edit|push|sync]" >&2; return 2 ;;
+  esac
+}
+
+# ----------------------------------------------------------------- doctor
+link_into_repo() {
+  local dest="$1" label="$2"
+  if [[ -L $dest && $(readlink -f "$dest") == "$AETHER_DIR"/* ]]; then ok "$label"
+  else bad "$label: ${dest/#$HOME/~} is not linked into the repo (re-run ./install.sh)"; fi
+}
+
+cmd_doctor() {
+  local wait=""
+  [[ ${1:-} == --wait ]] && wait=1
+
+  say "Versions"
+  local omarchy_version
+  omarchy_version="$(omarchy version 2>/dev/null || echo unknown)"
+  info "Omarchy $omarchy_version · $(hyprctl version 2>/dev/null | head -1 | cut -d' ' -f1-2) · AETHER synced with Omarchy $SYNCED_OMARCHY"
+  if [[ $omarchy_version != unknown && ${omarchy_version%%[-+ ]*} != "$SYNCED_OMARCHY" ]]; then
+    warn "Omarchy differs from what AETHER was synced with; see 'Keeping up with Omarchy updates' in CLAUDE.md"
+  fi
+
+  say "Theme"
+  local theme
+  theme="$(cat "$HOME/.local/state/omarchy/current/theme.name" 2>/dev/null)"
+  [[ $theme == aether ]] && ok "active theme: aether" || warn "active theme is '${theme:-?}', not aether (omarchy theme set aether)"
+  link_into_repo "$HOME/.config/omarchy/themes/aether" "theme linked"
+  local errors
+  errors="$(hyprctl configerrors 2>/dev/null | grep -v '^\s*$' || true)"
+  [[ -z $errors ]] && ok "Hyprland config: no errors" || { bad "Hyprland config errors:"; printf '%s\n' "$errors" | sed 's/^/     /'; }
+
+  say "Shell plugins"
+  local plugins bar_id
+  plugins="$(omarchy-plugin-list --json 2>/dev/null || true)"
+  bar_id="$(jq -r '.bar.id // "omarchy.bar"' "$HOME/.config/omarchy/shell.json" 2>/dev/null)"
+  [[ $bar_id == aether.bar ]] && ok "bar: aether.bar" || warn "bar is '$bar_id' (omarchy bar use aether.bar)"
+  local id
+  for id in aether.workspaces aether.media aether.lock; do
+    link_into_repo "$HOME/.config/omarchy/plugins/$id" "$id linked"
+    if [[ -n $plugins ]] && ! jq -e --arg id "$id" 'any(.[]; .id == $id and .enabled)' <<<"$plugins" >/dev/null 2>&1; then
+      warn "$id is not enabled (omarchy plugin enable $id)"
+    fi
+  done
+
+  say "Upstream drift (files that must match Omarchy's exactly)"
+  local omarchy_path="${OMARCHY_PATH:-/usr/share/omarchy}"
+  local pair ours theirs
+  for pair in "lockscreen/aether.lock/Service.qml:lock/Service.qml" \
+              "lockscreen/aether.lock/FingerprintModel.js:lock/FingerprintModel.js" \
+              "media/aether.media/Service.qml:services/media/Service.qml" \
+              "media/aether.media/MediaModel.js:services/media/MediaModel.js"; do
+    ours="$AETHER_DIR/config/${pair%%:*}" theirs="$omarchy_path/shell/plugins/${pair#*:}"
+    if [[ ! -f $theirs ]]; then warn "${pair#*:} not found in $omarchy_path"
+    elif cmp -s "$ours" "$theirs"; then ok "${pair%%:*} matches Omarchy"
+    else bad "${pair%%:*} differs from Omarchy's ${pair#*:}: Omarchy was updated, AETHER needs a re-sync"; fi
+  done
+
+  say "Terminal"
+  local tags
+  tags="$(hyprctl clients -j 2>/dev/null | jq -r '[.[] | select(.class == "com.mitchellh.ghostty") | (.tags // []) | map(sub("\\*$"; ""))] | first // [] | join(",")' 2>/dev/null)"
+  if [[ -z $tags ]]; then info "no Ghostty window open to check"
+  elif [[ ,$tags, == *,terminal,* ]]; then ok "Ghostty is tagged 'terminal' (Super + C / V copy and paste in it)"
+  else bad "Ghostty is missing Omarchy's 'terminal' tag (tags: $tags): Super + C / V won't copy/paste in it"; fi
+  local personal
+  personal="$(grep -n 'com.mitchellh.ghostty' "$HOME"/.config/hypr/*.lua 2>/dev/null | grep -iE 'opacity|tag' || true)"
+  if [[ -n $personal ]]; then
+    warn "a personal Ghostty window rule overrides AETHER's terminal opacity:"
+    printf '%s\n' "$personal" | sed "s|$HOME|~|; s/^/     /"
+  fi
+  [[ -f $HOME/.local/share/blesh/ble.sh || -f /usr/share/blesh/ble.sh ]] && ok "ble.sh installed" || warn "ble.sh missing (autosuggestions off)"
+  [[ -L $HOME/.local/bin/aether ]] && ok "aether command linked in ~/.local/bin" || warn "~/.local/bin/aether missing (re-run ./install.sh)"
+
+  say "Shell log (last 10 minutes)"
+  local log_errors
+  log_errors="$(journalctl --user -t omarchy-shell --since "-10min" --no-pager 2>/dev/null | grep -v DEBUG |
+    grep -iE 'error|warn|TypeError|ReferenceError|not defined|failed' |
+    grep -vE 'Bar\.qml\[[0-9]+\].*shadow|portal|Cannot open .*\.face' || true)"
+  if [[ -z $log_errors ]]; then ok "no errors"
+  else warn "$(wc -l <<<"$log_errors") suspicious lines; latest:"; tail -n 5 <<<"$log_errors" | cut -c1-200 | sed 's/^/     /'; fi
+
+  echo
+  if (( PROBLEMS )); then printf '%s%d problem(s)%s, %d warning(s)\n' "$c_err" "$PROBLEMS" "$c_off" "$WARNINGS"
+  elif (( WARNINGS )); then printf '%sAll good%s, %d warning(s)\n' "$c_ok" "$c_off" "$WARNINGS"
+  else printf '%sAll good.%s\n' "$c_ok" "$c_off"; fi
+  [[ $wait ]] && read -r -n 1 -s -p "Press any key to close"
+  (( PROBLEMS == 0 ))
+}
+
+# ------------------------------------------------------------------- main
+case "${1:-}" in
+  update) shift; cmd_update "$@" ;;
+  restart) shift; cmd_restart "$@" ;;
+  lock-preview) shift; cmd_lock_preview "$@" ;;
+  log) shift; cmd_log "$@" ;;
+  doctor) shift; cmd_doctor "$@" ;;
+  aliases) shift; cmd_aliases "$@" ;;
+  -h | --help | help | "") usage ;;
+  *) echo "aether: unknown command '$1'" >&2; usage >&2; exit 2 ;;
+esac

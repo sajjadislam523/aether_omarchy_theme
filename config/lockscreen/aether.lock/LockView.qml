@@ -5,19 +5,22 @@ import Quickshell
 import Quickshell.Services.Mpris
 import Quickshell.Services.UPower
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // AETHER lock screen view.
 //
 // Visual layer only: every property, signal and the password TextInput
-// behaviour match Omarchy's LockView, so the unchanged Service.qml (PAM,
-// fingerprint, session lock) drives it exactly as before.
+// behaviour match Omarchy's LockView (4.5), so the unchanged Service.qml
+// (PAM, fingerprint, session lock) drives it exactly as before.
 Item {
   id: root
 
   property string backgroundPath: ""
+  property string videoPosterPath: ""
   property int backgroundVersion: 0
   property bool fingerprintConfigured: false
+  property bool fingerprintUnavailable: false
   property bool authenticatingPassword: false
   property string failureMessage: ""
   property int failedAttempts: 0
@@ -26,7 +29,7 @@ Item {
   property string passwordText: ""
   property bool syncingPasswordText: false
 
-  readonly property string placeholderText: "Enter password"
+  readonly property string placeholderText: Commons.I18n.t("lock.enterPassword")
   readonly property int fieldWidth: 300
   readonly property int fieldHeight: 46
   readonly property int outlineThickness: 1
@@ -41,16 +44,16 @@ Item {
   readonly property bool errorState: failureMessage.length > 0
   readonly property bool typing: passwordInput.text.length > 0
   readonly property var inputBorderSpec: errorState
-    ? Border.surfaceSpec("lock", "border-error", Color.lock.borderError, root.outlineThickness, "border-alpha")
+    ? Border.surfaceSpec("lock", "border-error", Commons.Color.lock.borderError, root.outlineThickness, "border-alpha")
     : (typing || authenticatingPassword
-      ? Border.surfaceSpec("lock", "border-active", Color.lock.borderActive, root.outlineThickness, "border-alpha")
-      : Border.surfaceSpec("lock", "border", Color.lock.border, root.outlineThickness, "border-alpha"))
+      ? Border.surfaceSpec("lock", "border-active", Commons.Color.lock.borderActive, root.outlineThickness, "border-alpha")
+      : Border.surfaceSpec("lock", "border", Commons.Color.lock.border, root.outlineThickness, "border-alpha"))
 
   // AETHER palette, with fallbacks to the active theme for any other theme.
-  readonly property color textPrimary: Color.lock.text
+  readonly property color textPrimary: Commons.Color.lock.text
   readonly property color textSecondary: Qt.rgba(textPrimary.r, textPrimary.g, textPrimary.b, 0.6)
   readonly property color textMuted: Qt.rgba(textPrimary.r, textPrimary.g, textPrimary.b, 0.38)
-  readonly property color accent: Color.accent
+  readonly property color accent: Commons.Color.accent
   readonly property color violet: "#9B8CFF"
   readonly property string uiFont: "Adwaita Sans"
   // Lock-screen clock: false = 12-hour with AM/PM, true = 24-hour.
@@ -58,9 +61,11 @@ Item {
 
   // A dedicated, darker lock wallpaper ships with the theme as lockscreen.png;
   // any other theme falls back to the desktop background (blurred).
-  readonly property string themeLockImage: Color.currentThemePath + "/lockscreen.png"
+  readonly property string themeLockImage: Commons.Color.currentThemePath + "/lockscreen.png"
   property bool themeLockMissing: false
   readonly property bool usingThemeLock: !themeLockMissing
+  // A video wallpaper shows its still poster: nothing plays behind the lock.
+  readonly property bool video: Util.isVideoPath(root.backgroundPath)
 
   signal submitPassword(string password)
   signal passwordTextEdited(string password)
@@ -81,6 +86,20 @@ Item {
     passwordTextEdited("")
   }
 
+  // Waking a DPMS-blanked display can stall the compositor for seconds while
+  // the monitor modesets, so the wake key's release arrives late and client-side
+  // key repeat floods the field with that character. A held key has no business
+  // typing a password; only holding Backspace/Delete to clear stays useful.
+  function dropsAutoRepeat(key) {
+    return key !== Qt.Key_Backspace && key !== Qt.Key_Delete
+  }
+
+  // The field loses focus while a password is checked (it is disabled then),
+  // and forcing focus onto it would not stick until the check ends.
+  function restorePasswordFocus() {
+    if (inputEnabled && passwordInput.enabled && !passwordInput.activeFocus) forcePasswordFocus()
+  }
+
   function syncPasswordText() {
     if (passwordInput.text === passwordText) return
     syncingPasswordText = true
@@ -96,6 +115,11 @@ Item {
     syncPasswordText()
     if (inputEnabled) Qt.callLater(forcePasswordFocus)
   }
+
+  // A VT switch, which the NVIDIA driver forces around every suspend, takes the
+  // keyboard away and Qt drops the field's focus with it. Nothing gives it back
+  // when the keyboard returns, so typing went nowhere until the field was clicked.
+  Window.onActiveFocusItemChanged: Qt.callLater(restorePasswordFocus)
 
   TextMetrics {
     id: dotMetrics
@@ -132,7 +156,8 @@ Item {
       id: wallpaper
       anchors.fill: parent
       source: !root.loadBackground ? ""
-        : (root.usingThemeLock ? root.fileUrl(root.themeLockImage) : root.fileUrl(root.backgroundPath))
+        : (root.usingThemeLock ? root.fileUrl(root.themeLockImage)
+          : root.fileUrl(root.video ? root.videoPosterPath : root.backgroundPath))
       fillMode: Image.PreserveAspectCrop
       asynchronous: true
       cache: false
@@ -272,7 +297,7 @@ Item {
       width: root.fieldWidth + 56
       height: panelColumn.implicitHeight + 48
       radius: 18
-      color: Qt.rgba(Color.lock.background.r, Color.lock.background.g, Color.lock.background.b, 0.42)
+      color: Qt.rgba(Commons.Color.lock.background.r, Commons.Color.lock.background.g, Commons.Color.lock.background.b, 0.42)
       border.width: 1
       border.color: Qt.rgba(1, 1, 1, 0.07)
 
@@ -390,8 +415,8 @@ Item {
             passwordCharacter: "●"
             passwordMaskDelay: 0
             color: root.accent
-            selectionColor: Color.lock.selection
-            selectedTextColor: Color.lock.text
+            selectionColor: Commons.Color.lock.selection
+            selectedTextColor: Commons.Color.lock.text
             font.family: Style.font.family
             font.pixelSize: text.length > 0 ? Math.max(1, Math.floor(root.passwordDotFontSize * root.passwordDotScale)) : root.fieldFontSize
             font.letterSpacing: text.length > 0 ? root.passwordDotLetterSpacing * root.passwordDotScale : 0
@@ -418,6 +443,10 @@ Item {
 
             Keys.onPressed: function(event) {
               root.wakeRequested()
+              if (event.isAutoRepeat && root.dropsAutoRepeat(event.key)) {
+                event.accepted = true
+                return
+              }
               if (event.key === Qt.Key_Escape || (event.modifiers & Qt.ControlModifier && event.key === Qt.Key_U)) {
                 root.passwordTextEdited("")
                 event.accepted = true
@@ -428,9 +457,9 @@ Item {
           Text {
             textFormat: Text.PlainText
             anchors.fill: passwordInput
-            text: root.authenticatingPassword ? "Checking…" : (root.failureMessage.length > 0 ? root.failureMessage : root.placeholderText)
+            text: root.authenticatingPassword ? Commons.I18n.t("lock.checking") : (root.failureMessage.length > 0 ? root.failureMessage : root.placeholderText)
             visible: passwordInput.text.length === 0
-            color: root.authenticatingPassword ? Color.lock.text : (root.failureMessage.length > 0 ? Color.lock.textError : Color.lock.placeholder)
+            color: root.authenticatingPassword ? Commons.Color.lock.text : (root.failureMessage.length > 0 ? Commons.Color.lock.textError : Commons.Color.lock.placeholder)
             font.family: root.uiFont
             font.pixelSize: root.fieldFontSize
             horizontalAlignment: Text.AlignHCenter
@@ -445,13 +474,32 @@ Item {
             anchors.rightMargin: inputField.borderRight + 16
             anchors.verticalCenter: parent.verticalCenter
             visible: root.fingerprintConfigured
-            text: "󰈷"
-            color: Color.lock.placeholder
+            textFormat: Text.PlainText
+            // A reader the shell cannot reach crosses out rather than
+            // disappears, so it stops inviting touches that can never unlock.
+            text: root.fingerprintUnavailable ? "󰺱" : "󰈷"
+            color: root.fingerprintUnavailable ? Commons.Color.lock.textError : Commons.Color.lock.placeholder
             font.family: Style.font.family
             font.pixelSize: Math.round(root.fieldFontSize * 1.2)
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
           }
+        }
+
+        // The crossed-out icon alone isn't self-explanatory, so say it.
+        Text {
+          objectName: "fingerprintUnavailableNotice"
+          anchors.horizontalCenter: parent.horizontalCenter
+          width: root.fieldWidth
+          visible: root.fingerprintConfigured && root.fingerprintUnavailable
+          textFormat: Text.PlainText
+          text: Commons.I18n.t("lock.fingerprintUnavailable")
+          color: Commons.Color.lock.textError
+          font.family: root.uiFont
+          font.pixelSize: 12
+          font.italic: true
+          horizontalAlignment: Text.AlignHCenter
+          wrapMode: Text.WordWrap
         }
 
         Text {
@@ -485,7 +533,7 @@ Item {
           var charging = dev.state === UPowerDeviceState.Charging || dev.state === UPowerDeviceState.FullyCharged
           return (charging ? "󰂄 " : (pct <= 20 ? "󰁺 " : "󰁹 ")) + pct + "%"
         }
-        color: dev && Math.round(dev.percentage * 100) <= 15 ? Color.lock.textError : root.textMuted
+        color: dev && Math.round(dev.percentage * 100) <= 15 ? Commons.Color.lock.textError : root.textMuted
         font.family: Style.font.family
         font.pixelSize: 12
       }
