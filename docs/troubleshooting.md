@@ -1,5 +1,65 @@
 # Troubleshooting
 
+## Start here
+
+```bash
+aether doctor        # or Super + Ctrl + Alt + H
+```
+
+It checks every AETHER part and says what to run for anything it flags
+(see [installation.md](installation.md#3-check-it) for the full list).
+`aether log` shows the shell log without DEBUG noise; `aether log -f` follows it.
+
+## After an Omarchy update something broke
+
+AETHER ships copies of a few Omarchy shell files (bar, lock and media
+services, workspaces logic). A new Omarchy release can change what those
+copies must look like. Omarchy 4.5 did this: media keys and the media panel
+hotkey stopped reaching AETHER's media service, and the lock screen view no
+longer matched the lock service.
+
+1. `aether update`: pulls the latest AETHER, which may already be re-synced.
+2. `aether doctor`: a ✗ on "differs from Omarchy's …" means this AETHER
+   version predates your Omarchy. Until it is re-synced, switch the affected
+   part back to Omarchy's own: `omarchy plugin enable omarchy.lock` /
+   `omarchy.media`, or `omarchy bar reset`.
+
+## Super + C / Super + V don't copy or paste in the terminal
+
+Since Omarchy 4.5 these send `Ctrl + Shift + C / V` to windows tagged
+`terminal` (and `Ctrl + C / V` elsewhere). `aether doctor` checks that Ghostty
+has the tag while a Ghostty window is open. If it is missing, look for a
+personal window rule for `com.mitchellh.ghostty` in `~/.config/hypr/*.lua`.
+
+## A shortcut stopped working after the Omarchy update
+
+Omarchy 4.5 moved several defaults: Activity to `Super + Shift + T`, Network
+to `Super + Ctrl + N`, Calculator to `Super + Shift + Q`; Nightlight has no
+key any more. `Super + K` lists what every key does now. To put one back,
+add it to `~/.config/hypr/bindings.lua`, for example
+`o.rebind("SUPER + CTRL + T", "Activity", { tui = "btop" })`.
+
+AETHER's own keys are `Super + Ctrl + Alt` + M / P / [ / ] / L / S / H, and
+exist only while the AETHER theme is active.
+
+## Terminal transparency looks doubled, or Super + Backspace does nothing
+
+AETHER makes Ghostty's background translucent (Ghostty's
+`background-opacity`) and keeps the focused window itself solid. A personal
+Ghostty opacity rule in `~/.config/hypr/hyprland.lua` loads after the theme
+and overrides that. `aether doctor` prints it; delete it to get AETHER's look.
+
+## Aliases
+
+- An alias is missing: AETHER only defines a name nobody else has, so an
+  Omarchy alias or one of yours with the same name wins. `type <name>` shows
+  which one you get.
+- `aether aliases import` skipped an alias: it looked personal (a path, your
+  user name, an email or IP address, a token or password). The repo is
+  public, so keep it in `~/.bashrc` only.
+- `aether aliases push` failed to push: GitHub had newer commits and the
+  rebase stopped. Finish it in the repo (`git status`), then push again.
+
 ## Something in the shell looks wrong or is missing
 
 ```bash

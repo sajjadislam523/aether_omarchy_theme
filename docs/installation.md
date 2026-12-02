@@ -21,26 +21,52 @@ What it does, in order:
 4. Installs `capitaine-cursors` with pacman if missing (one password prompt)
    and ble.sh into `~/.local/share/blesh` if missing.
 5. Renders the wallpapers if they are not there yet, links the theme, installs
-   the theme-set hook.
+   the theme-set hook, and links the `aether` command into `~/.local/bin`.
 6. Links and enables the shell plugins (bar, workspaces, media, lock).
    A pre-existing Spotify-only `spotify` bar module is swapped in place for
    `aether.media` (its file is kept).
-7. Makes the marked Hyprland / Ghostty / `.bashrc` edits.
+7. Makes the marked `looknfeel.lua` / Ghostty / `.bashrc` edits. If an install
+   from before Omarchy 4.5 had edited Ghostty's line in
+   `~/.config/hypr/hyprland.lua`, the original line is put back (the
+   Ghostty opacity now lives in the theme).
 8. Applies the theme and reloads Hyprland, then lists every change.
 
 Skip parts with `--no-packages`, `--no-shell`, `--no-lock`, `--no-bar`.
 
+Requires Omarchy 4.5. Upgrading from an AETHER install made on Omarchy 4.0:
+`git pull`, then run `./install.sh` again (safe to re-run).
+
 ## 3. Check it
 
 ```bash
-hyprctl configerrors                 # should print nothing
-omarchy plugin list | grep aether    # four plugins, enabled
+aether doctor                        # one check of every part; see below
 omarchy-shell lock preview           # look at the lock screen; click to dismiss
 ```
 
+`aether doctor` (also `Super + Ctrl + Alt + H`) checks, and prints ✓ / ! / ✗
+for each:
+
+- Omarchy and Hyprland versions, and whether Omarchy is newer than the
+  release AETHER was synced with
+- the active theme is `aether`, the theme is linked, `hyprctl configerrors` is empty
+- the bar is `aether.bar`; workspaces, media and lock plugins are linked and enabled
+- the lock and media service files still match the installed Omarchy's
+  (they differ after an Omarchy update until AETHER is re-synced)
+- an open Ghostty window has Omarchy's `terminal` tag (needed for
+  `Super + C / V` copy and paste), and no personal Ghostty rule overrides
+  the theme's opacity
+- ble.sh and the `aether` command are installed
+- errors in the shell log from the last 10 minutes
+
+It ends with "All good" or a count of problems and warnings.
+
 Open a new terminal: the prompt should be two lines (`┌─ ~` / `└─❯`) and
 typing part of a previous command should show the rest dimmed — press → or
-End to accept.
+End to accept. `ll`, `gs` and `aether --help` should work.
+
+Try the shortcuts: `Super + Ctrl + Alt + M` opens the media panel,
+`Super + Ctrl + Alt + L` previews the lock screen. All of them are listed
+under `Super + K`.
 
 Then lock for real once (`Super + Ctrl + L`, or `omarchy system lock`) and
 unlock with your password.
@@ -55,8 +81,10 @@ yourself, then `omarchy theme set aether`.
 ## Updating
 
 ```bash
-cd ~/aether && git pull
-omarchy theme set aether      # theme files are copied on apply
-omarchy restart shell         # plugin files are read at shell start
+aether update                 # git pull + theme set + shell restart + alias sync offer
 ble-update                    # optional: update ble.sh
 ```
+
+After `omarchy update`, run `aether doctor`. If it reports that the lock or
+media service differs from Omarchy's, AETHER needs a re-sync with the new
+Omarchy release (see "Keeping up with Omarchy updates" in `CLAUDE.md`).
